@@ -118,6 +118,19 @@ impl Message {
             properties: None,
         }
     }
+
+    /// Approximate number of bytes this message keeps alive, for memory bounds.
+    #[must_use]
+    pub fn approx_size(&self) -> usize {
+        let properties = self.properties.as_ref().map_or(0, |properties| {
+            size_of::<Properties>()
+                + properties.user_properties.iter().map(|(key, value)| key.len() + value.len()).sum::<usize>()
+                + properties.content_type.as_ref().map_or(0, String::len)
+                + properties.response_topic.as_ref().map_or(0, String::len)
+                + properties.correlation_data.as_ref().map_or(0, Bytes::len)
+        });
+        size_of::<Self>() + self.topic.len() + self.payload.len() + properties
+    }
 }
 
 /// A message to send to the broker.

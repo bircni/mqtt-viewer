@@ -27,7 +27,11 @@ fn failure(profile: ConnectionProfile) -> String {
     client.send(Command::Connect(Box::new(profile)));
     let error = client.wait("the attempt to fail", |event| match event {
         Event::Error(error) | Event::State(ConnectionState::Reconnecting { error, .. }) => Some(error.clone()),
-        Event::State(_) | Event::Messages(_) | Event::ReplayProgress { .. } | Event::ReplayFinished { .. } => None,
+        Event::State(_)
+        | Event::Messages(_)
+        | Event::Dropped { .. }
+        | Event::ReplayProgress { .. }
+        | Event::ReplayFinished { .. } => None,
     });
     assert!(!client.log.contains(&Event::State(ConnectionState::Connected)), "{:?}", client.log);
     error
