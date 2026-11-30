@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
+## [0.2.0](https://github.com/bircni/mqtt-viewer/compare/0.1.0..0.2.0) - 2026-11-30
+
+### Bug Fixes
+
+- show JSON payloads as they were sent - ([6fcbeb2](https://github.com/bircni/mqtt-viewer/commit/6fcbeb24ebfe6abdc6137b19e230093eb4c55502)) - bircni
+- send a password without a user name on MQTT 5 - ([1f27793](https://github.com/bircni/mqtt-viewer/commit/1f27793a75c370b6ef8639bb79814b08114af141)) - bircni
+- connect to the last used broker on start - ([da65090](https://github.com/bircni/mqtt-viewer/commit/da650903bdffc118716138733d6501227c03e6af)) - bircni
+- bound unread and paused messages in memory ([#2](https://github.com/bircni/mqtt-viewer/issues/2)) - ([5ea2ef3](https://github.com/bircni/mqtt-viewer/commit/5ea2ef31db3c54d36dab898ba35ced88c950575b)) - bircni
+
+### Continuous Integration
+
+- Update CI workflow to remove push trigger - ([bda1cb9](https://github.com/bircni/mqtt-viewer/commit/bda1cb9d4aee6fdf78ffce2120ecba40eeaad585)) - bircni
+
+### Features
+
+- change subscriptions while connected and search with topic filters - ([1a8ed79](https://github.com/bircni/mqtt-viewer/commit/1a8ed79f151e4d0a2900cf1e87f80ba9225db3d6)) - bircni
+- show broker information and combine charts - ([a701cf4](https://github.com/bircni/mqtt-viewer/commit/a701cf4b6e75a2bfe40ede66d19a36e61fb5b3db)) - bircni
+- redesign the interface - ([8cb2929](https://github.com/bircni/mqtt-viewer/commit/8cb2929b48244371d46574cb7a3772fb992d2417)) - bircni
+
 ## [0.1.0] - 2026-11-26
 
 ### Continuous Integration
