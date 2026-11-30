@@ -12,8 +12,8 @@ use mqtt_viewer_core::tree::TopicTree;
 use super::{connect, message, notices, populated, receive, state};
 use crate::forms::PayloadMode;
 use crate::state::{
-    Action, AppState, Dialog, ExportFormat, ExportScope, MAX_HELD, MAX_PUBLISH_HISTORY, MAX_VALUE_TEXT,
-    NOTICE_LIFETIME, Navigate, ValueMode,
+    Action, AppState, Dialog, ExportFormat, ExportScope, FELL_BEHIND_NOTICE, MAX_HELD, MAX_HELD_BYTES,
+    MAX_PUBLISH_HISTORY, MAX_VALUE_TEXT, NOTICE_LIFETIME, Navigate, ValueMode,
 };
 
 fn draft(state: &mut AppState) -> &mut ConnectionProfile {
@@ -679,6 +679,35 @@ fn recording_writes_received_messages_to_a_file() {
     assert!(notices(&state).last().unwrap().starts_with("Recorded 2 messages"));
     receive(&mut state, &[("c", "3")]);
     assert_eq!(mqtt_viewer_core::record::read_recording(&path).unwrap().len(), 2);
+}
+
+#[test]
+fn the_pause_buffer_is_bounded_in_bytes() {
+    let mut state = state();
+    state.apply(Action::TogglePause);
+    // Far fewer than MAX_HELD messages, but large ones: the byte bound has to kick in.
+    let payload = vec![b'x'; 1024 * 1024];
+    let count = MAX_HELD_BYTES / payload.len() + 10;
+    let batch: Vec<Message> =
+        (0..count).map(|index| Message::new(format!("t/{index}"), bytes::Bytes::from(payload.clone()))).collect();
+    let size = batch[0].approx_size();
+    state.handle_event(Event::Messages(batch));
+    assert!(state.held_count() * size <= MAX_HELD_BYTES, "{} messages held", state.held_count());
+    assert!(state.held_dropped >= 10);
+    assert_eq!(state.held_count() as u64 + state.held_dropped, count as u64);
+    state.apply(Action::TogglePause);
+    // The newest messages are the ones kept.
+    assert!(state.tree.find(&format!("t/{}", count - 1)).is_some());
+    assert!(state.tree.find("t/0").is_none());
+}
+
+#[test]
+fn messages_dropped_by_the_connection_raise_one_notice() {
+    let mut state = state();
+    state.handle_event(Event::Dropped { messages: 5 });
+    state.handle_event(Event::Dropped { messages: 7 });
+    assert_eq!(state.fell_behind_dropped, 12);
+    assert_eq!(notices(&state), [format!("!{FELL_BEHIND_NOTICE}")]);
 }
 
 #[test]

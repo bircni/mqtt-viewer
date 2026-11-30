@@ -4,12 +4,12 @@
 //! [`Command`]s and reads [`Event`]s back; received messages arrive in batches so a busy broker does not flood
 //! the consumer with wake-ups. Protocol version and transport are hidden behind the [`session`] module.
 
+mod queue;
 mod session;
 mod tls;
 mod worker;
 
 use std::io;
-use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -18,6 +18,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::config::{ConnectionProfile, Subscription};
 use crate::message::{Message, PublishRequest};
 use crate::record::ReplayStep;
+
+pub use queue::EVENT_QUEUE_BYTES;
 
 /// A request to the connection worker.
 #[derive(Debug, Clone)]
@@ -83,6 +85,12 @@ pub enum Event {
         /// Steps in the plan.
         total: usize,
     },
+    /// Messages were dropped because they arrived faster than they were picked up and the queue was full.
+    /// The oldest ones go first; this is reported before the next event.
+    Dropped {
+        /// Number of messages dropped since the last report.
+        messages: u64,
+    },
     /// The replay ended, either completely or because it was stopped.
     ReplayFinished {
         /// Steps published.
@@ -96,7 +104,7 @@ pub enum Event {
 #[derive(Debug)]
 pub struct Connection {
     commands: UnboundedSender<Command>,
-    events: Receiver<Event>,
+    events: queue::EventReceiver,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -106,8 +114,17 @@ impl Connection {
     /// # Errors
     /// Fails when the thread or its runtime cannot be created.
     pub fn spawn(wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+        Self::spawn_with_limit(EVENT_QUEUE_BYTES, wake)
+    }
+
+    /// Like [`Self::spawn`], but holds at most `limit` approximate bytes of unread messages instead of
+    /// [`EVENT_QUEUE_BYTES`]; older ones are dropped and reported as [`Event::Dropped`].
+    ///
+    /// # Errors
+    /// Fails when the thread or its runtime cannot be created.
+    pub fn spawn_with_limit(limit: usize, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
         let (commands, command_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (event_tx, events) = std::sync::mpsc::channel();
+        let (event_tx, events) = queue::bounded(limit);
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let thread = std::thread::Builder::new().name("mqtt-connection".to_owned()).spawn(move || {
             runtime.block_on(worker::run(command_rx, worker::EventSink::new(event_tx, Box::new(wake))));
@@ -125,13 +142,19 @@ impl Connection {
     /// The next pending event, without waiting.
     #[must_use]
     pub fn try_event(&self) -> Option<Event> {
-        self.events.try_recv().ok()
+        self.events.try_recv()
     }
 
     /// The next event, waiting up to `timeout` for one.
     #[must_use]
     pub fn wait_event(&self, timeout: Duration) -> Option<Event> {
-        self.events.recv_timeout(timeout).ok()
+        self.events.recv_timeout(timeout)
+    }
+
+    /// Approximate bytes of received messages not picked up yet.
+    #[must_use]
+    pub fn queued_bytes(&self) -> usize {
+        self.events.queued_bytes()
     }
 }
 

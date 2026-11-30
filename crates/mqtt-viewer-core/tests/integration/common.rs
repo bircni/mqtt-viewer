@@ -257,6 +257,11 @@ impl Client {
         Self { connection: Connection::spawn(|| {}).unwrap(), log: Vec::new() }
     }
 
+    /// A client whose connection holds at most `limit` bytes of unread messages.
+    pub fn with_limit(limit: usize) -> Self {
+        Self { connection: Connection::spawn_with_limit(limit, || {}).unwrap(), log: Vec::new() }
+    }
+
     /// A client that is connected with `profile`.
     pub fn connected(profile: &ConnectionProfile) -> Self {
         let mut client = Self::new();

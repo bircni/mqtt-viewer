@@ -29,6 +29,10 @@ use crate::picker::FilePicker;
 
 /// Messages buffered while paused before the oldest are dropped.
 pub const MAX_HELD: usize = 200_000;
+/// Approximate bytes of messages buffered while paused before the oldest are dropped.
+pub const MAX_HELD_BYTES: usize = 64 * 1024 * 1024;
+/// Shown when the connection dropped messages because the app could not keep up.
+pub const FELL_BEHIND_NOTICE: &str = "Messages arrived faster than the app could take them in; the oldest were dropped";
 /// Entries kept in the publish history.
 pub const MAX_PUBLISH_HISTORY: usize = 20;
 /// Decoded text beyond this many bytes is cut off in the value view.
@@ -336,8 +340,12 @@ pub struct AppState {
     /// Whether incoming messages are held back.
     pub paused: bool,
     held: VecDeque<Message>,
+    /// Approximate bytes in `held`.
+    held_bytes: usize,
     /// Messages dropped because the pause buffer overflowed.
     pub held_dropped: u64,
+    /// Messages the connection dropped because they were not picked up fast enough, since connecting.
+    pub fell_behind_dropped: u64,
     /// The publish panel.
     pub publish: PublishForm,
     /// Recently published requests, newest first.
@@ -386,7 +394,9 @@ impl AppState {
             search_payload: false,
             paused: false,
             held: VecDeque::new(),
+            held_bytes: 0,
             held_dropped: 0,
+            fell_behind_dropped: 0,
             publish: PublishForm::default(),
             publish_history: Vec::new(),
             charts: Vec::new(),
@@ -591,6 +601,11 @@ impl AppState {
                 self.connection = state;
             }
             Event::Messages(messages) => self.receive(messages),
+            Event::Dropped { messages } => {
+                self.fell_behind_dropped += messages;
+                // A fixed text, so an ongoing overload refreshes one notice instead of stacking new ones.
+                self.error(FELL_BEHIND_NOTICE);
+            }
             Event::Error(error) => self.error(error),
             Event::ReplayProgress { sent, total } => self.replay = Some((sent, total)),
             Event::ReplayFinished { sent, total } => {
@@ -603,9 +618,11 @@ impl AppState {
 
     fn receive(&mut self, messages: Vec<Message>) {
         if self.paused {
+            self.held_bytes += messages.iter().map(Message::approx_size).sum::<usize>();
             self.held.extend(messages);
-            while self.held.len() > MAX_HELD {
-                self.held.pop_front();
+            while self.held.len() > MAX_HELD || self.held_bytes > MAX_HELD_BYTES {
+                let Some(dropped) = self.held.pop_front() else { break };
+                self.held_bytes = self.held_bytes.saturating_sub(dropped.approx_size());
                 self.held_dropped += 1;
             }
         } else {
@@ -788,6 +805,7 @@ impl AppState {
                 self.paused = !self.paused;
                 if !self.paused {
                     let held: Vec<Message> = std::mem::take(&mut self.held).into();
+                    self.held_bytes = 0;
                     if self.held_dropped > 0 {
                         self.error(format!("{} messages were dropped while paused", self.held_dropped));
                         self.held_dropped = 0;
@@ -1048,7 +1066,9 @@ impl AppState {
         self.tree.clear();
         self.selected = None;
         self.held.clear();
+        self.held_bytes = 0;
         self.held_dropped = 0;
+        self.fell_behind_dropped = 0;
         self.pending_deletes.clear();
         for chart in &mut self.charts {
             chart.points.clear();

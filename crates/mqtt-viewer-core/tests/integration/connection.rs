@@ -427,3 +427,55 @@ fn a_broker_that_keeps_dropping_us_is_backed_off_and_explained() {
         matches!(event, Event::State(ConnectionState::Reconnecting { attempt: 3, .. })).then_some(())
     });
 }
+
+#[test]
+fn unread_messages_are_bounded_and_the_oldest_are_dropped() {
+    const LIMIT: usize = 256 * 1024;
+    const COUNT: usize = 300;
+    let broker = TestBroker::start();
+    let mut client = Client::with_limit(LIMIT);
+    client.send(Command::Connect(Box::new(broker.profile())));
+    client.wait_state(&ConnectionState::Connected);
+    // Once our own message is back, the subscription is active on the broker.
+    client.send(publish("test/ready", ""));
+    client.wait_message("test/ready");
+
+    // Nobody reads while far more than the limit arrives, like a UI that gets no frames.
+    let payload = Bytes::from(vec![b'x'; 4096]);
+    for index in 0..COUNT {
+        let topic = if index + 1 == COUNT { "test/flood/last".to_owned() } else { format!("test/flood/{index}") };
+        client.send(Command::Publish(PublishRequest { topic, payload: payload.clone(), ..Default::default() }));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut stable_since = std::time::Instant::now();
+    let mut last = 0;
+    while stable_since.elapsed() < Duration::from_millis(500) {
+        let queued = client.connection.queued_bytes();
+        assert!(queued <= LIMIT, "{queued} bytes queued, limit {LIMIT}");
+        if queued != last {
+            (last, stable_since) = (queued, std::time::Instant::now());
+        }
+        assert!(std::time::Instant::now() < deadline, "the flood did not settle");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(last > LIMIT / 2, "the queue filled up: {last} bytes");
+
+    // Every message is either delivered or counted as dropped, and the newest one survives.
+    let mut dropped = 0;
+    let mut received = 0;
+    client.wait("every flood message to be accounted for", |event| {
+        match event {
+            Event::Dropped { messages } => dropped += *messages,
+            Event::Messages(batch) => {
+                received += batch.iter().filter(|message| message.topic.starts_with("test/flood/")).count() as u64;
+            }
+            Event::State(_) | Event::Error(_) | Event::ReplayProgress { .. } | Event::ReplayFinished { .. } => {}
+        }
+        (dropped + received == COUNT as u64).then_some(())
+    });
+    assert!(dropped > 0, "the overflow was reported");
+    assert!(client.log.iter().any(
+        |event| matches!(event, Event::Messages(batch) if batch.iter().any(|message| message.topic == "test/flood/last"))
+    ));
+    assert_eq!(client.connection.queued_bytes(), 0);
+}

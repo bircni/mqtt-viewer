@@ -4,13 +4,13 @@
 //! by the worker reacting to commands or timers.
 
 use std::collections::VecDeque;
-use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 
+use super::queue::EventSender;
 use super::session::{self, Client, EventLoop, Incoming};
 use super::{Command, ConnectionState, Event};
 use crate::config::{ConnectionProfile, Subscription};
@@ -35,20 +35,18 @@ const FLAPPING_HINT: &str = "The broker keeps closing the connection right after
 
 /// Delivers events to the consumer and wakes it up.
 pub(super) struct EventSink {
-    events: Sender<Event>,
+    events: EventSender,
     wake: Box<dyn Fn() + Send>,
 }
 
 impl EventSink {
-    pub(super) fn new(events: Sender<Event>, wake: Box<dyn Fn() + Send>) -> Self {
+    pub(super) fn new(events: EventSender, wake: Box<dyn Fn() + Send>) -> Self {
         Self { events, wake }
     }
 
     fn send(&self, event: Event) {
-        // A closed channel means the owner is being dropped; shutdown follows.
-        if self.events.send(event).is_ok() {
-            (self.wake)();
-        }
+        self.events.send(event);
+        (self.wake)();
     }
 }
 
