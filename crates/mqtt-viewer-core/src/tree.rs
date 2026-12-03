@@ -2,7 +2,9 @@
 //!
 //! Nodes live in an arena and are addressed by [`NodeId`]. The tree is owned by one thread (the UI thread) and
 //! mutated in place, so there is no locking. History is bounded twice: per topic by a message cap and globally
-//! by a byte budget that evicts the oldest messages first while always keeping the latest value of every topic.
+//! by a byte budget that evicts the oldest messages first while keeping the latest value of every topic. Only when
+//! the latest values and the topic levels alone exceed the budget are whole topics dropped, the one that has been
+//! quiet the longest first, so a broker whose topic names keep changing cannot grow the tree without bound.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -175,7 +177,7 @@ pub struct Row {
 pub struct HistoryLimits {
     /// Maximum number of messages kept per topic (at least 1).
     pub per_topic: usize,
-    /// Maximum approximate number of bytes kept over all topics.
+    /// Maximum approximate number of bytes kept over all topics, the topic levels themselves included.
     pub total_bytes: usize,
 }
 
@@ -239,8 +241,10 @@ pub struct TreeStats {
     pub messages: u64,
     /// Messages currently kept in history.
     pub stored_messages: usize,
-    /// Approximate bytes kept in history.
+    /// Approximate bytes kept in history and in the topic levels.
     pub stored_bytes: usize,
+    /// Topics dropped as a whole to stay within the byte budget.
+    pub evicted_topics: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,6 +277,11 @@ pub struct TopicTree {
     next_seq: u64,
     /// Arrival order of stored entries, for budget eviction. May contain entries already evicted by the cap.
     arrival: VecDeque<(NodeId, u64)>,
+    /// Arrival order of every message, for evicting the longest idle topic. An entry is current while it names
+    /// its topic's latest value; the others are skipped.
+    touches: VecDeque<(NodeId, u64)>,
+    /// Approximate bytes of the latest values and the topic levels: what history eviction cannot free.
+    latest_bytes: usize,
     stats: TreeStats,
 }
 
@@ -305,6 +314,8 @@ impl TopicTree {
             auto_expand: 0,
             next_seq: 0,
             arrival: VecDeque::new(),
+            touches: VecDeque::new(),
+            latest_bytes: 0,
             stats: TreeStats::default(),
         }
     }
@@ -381,6 +392,8 @@ impl TopicTree {
     }
 
     fn allocate(&mut self, name: &str, parent: NodeId) -> NodeId {
+        self.stats.stored_bytes += node_cost(name);
+        self.latest_bytes += node_cost(name);
         let node = Node::new(name, Some(parent));
         if let Some(id) = self.free.pop() {
             self.nodes[id.0] = node;
@@ -408,6 +421,7 @@ impl TopicTree {
         }
         let leaf = current;
         let is_new_topic = self.nodes[leaf.0].history.is_empty();
+        let replaced_latest = self.nodes[leaf.0].last().map_or(0, HistoryEntry::cost);
         let entry = HistoryEntry {
             payload: message.payload,
             qos: message.qos,
@@ -418,12 +432,14 @@ impl TopicTree {
         };
         self.next_seq += 1;
         self.stats.stored_bytes += entry.cost();
+        self.latest_bytes = (self.latest_bytes + entry.cost()).saturating_sub(replaced_latest);
         self.stats.stored_messages += 1;
         self.stats.messages += 1;
         if is_new_topic {
             self.stats.topics += 1;
         }
         self.arrival.push_back((leaf, entry.seq));
+        self.touches.push_back((leaf, entry.seq));
         let received_at = entry.received_at;
         self.nodes[leaf.0].history.push_back(entry);
         self.nodes[leaf.0].message_count += 1;
@@ -476,6 +492,29 @@ impl TopicTree {
                 node.alive && node.history.len() > 1 && node.history.front().is_some_and(|entry| entry.seq <= *seq)
             });
         }
+        // The latest values and their levels do not fit either, typically because topic names keep changing
+        // (IDs, timestamps). Forget whole topics, the one that has been quiet the longest first; the most recent
+        // topic always stays.
+        while self.latest_bytes > self.limits.total_bytes && self.stats.topics > 1 {
+            let Some((id, seq)) = self.touches.pop_front() else { break };
+            if self.is_latest(id, seq) {
+                self.remove(id, false);
+                self.stats.evicted_topics += 1;
+            }
+        }
+        if self.touches.len() > self.stats.topics.saturating_mul(2) + 1024 {
+            let nodes = &self.nodes;
+            self.touches.retain(|(id, seq)| {
+                let node = &nodes[id.0];
+                node.alive && node.last().is_some_and(|entry| entry.seq == *seq)
+            });
+        }
+    }
+
+    /// Whether `seq` is the latest value of `id`.
+    fn is_latest(&self, id: NodeId, seq: u64) -> bool {
+        let node = &self.nodes[id.0];
+        node.alive && node.last().is_some_and(|entry| entry.seq == seq)
     }
 
     /// How many levels of the tree open by themselves: topics created from now on start out expanded when
@@ -587,11 +626,13 @@ impl TopicTree {
             let node = &mut self.nodes[target.0];
             let removed_messages = node.message_count;
             let had_value = !node.history.is_empty();
+            let latest = node.last().map_or(0, HistoryEntry::cost);
             let freed: usize = node.history.iter().map(HistoryEntry::cost).sum();
             let stored = node.history.len();
             node.history = VecDeque::new();
             node.message_count = 0;
             self.stats.stored_bytes = self.stats.stored_bytes.saturating_sub(freed);
+            self.latest_bytes = self.latest_bytes.saturating_sub(latest);
             self.stats.stored_messages = self.stats.stored_messages.saturating_sub(stored);
             self.stats.topics = self.stats.topics.saturating_sub(usize::from(had_value));
             let mut ancestor = Some(target);
@@ -614,6 +655,9 @@ impl TopicTree {
                 break;
             }
             for dead in self.subtree(current) {
+                let cost = node_cost(&self.nodes[dead.0].name);
+                self.stats.stored_bytes = self.stats.stored_bytes.saturating_sub(cost);
+                self.latest_bytes = self.latest_bytes.saturating_sub(cost);
                 let node = &mut self.nodes[dead.0];
                 node.alive = false;
                 node.children = Vec::new();
@@ -729,6 +773,11 @@ impl TopicTree {
         self.rows_stale = false;
         self.rows_built_at = Instant::now();
     }
+}
+
+/// Approximate bytes a topic level keeps alive: the node, its name and its slot in the parent's child list.
+const fn node_cost(name: &str) -> usize {
+    size_of::<Node>() + name.len() + size_of::<NodeId>()
 }
 
 const fn sanitize(limits: HistoryLimits) -> HistoryLimits {

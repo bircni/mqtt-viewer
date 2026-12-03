@@ -45,6 +45,15 @@ fn first_start_opens_the_connection_dialog() {
 }
 
 #[test]
+fn the_status_line_names_what_the_app_holds() {
+    let harness = harness(AppState::new(AppConfig::default(), None, None));
+    let status = harness.state().status();
+    for field in ["topics=0", "stored_messages=0", "evicted_topics=0", "queued=\"0 B\"", "held=0", "connection="] {
+        assert!(status.contains(field), "{field} missing from {status}");
+    }
+}
+
+#[test]
 fn connect_browse_and_publish_through_the_window() {
     let port = broker::start();
     let mut harness = harness(AppState::new(AppConfig::default(), None, None));

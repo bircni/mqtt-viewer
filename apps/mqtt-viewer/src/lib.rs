@@ -10,6 +10,7 @@ pub mod forms;
 pub mod highlight;
 pub mod icon;
 pub mod picker;
+pub mod session_log;
 pub mod state;
 pub mod ui;
 

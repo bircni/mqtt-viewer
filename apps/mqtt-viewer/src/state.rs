@@ -33,6 +33,9 @@ pub const MAX_HELD: usize = 200_000;
 pub const MAX_HELD_BYTES: usize = 64 * 1024 * 1024;
 /// Shown when the connection dropped messages because the app could not keep up.
 pub const FELL_BEHIND_NOTICE: &str = "Messages arrived faster than the app could take them in; the oldest were dropped";
+/// Shown when whole topics were dropped from the tree to stay within the memory budget.
+pub const TOPICS_EVICTED_NOTICE: &str =
+    "More topics arrived than fit the memory budget; the ones quiet the longest were dropped";
 /// Entries kept in the publish history.
 pub const MAX_PUBLISH_HISTORY: usize = 20;
 /// Decoded text beyond this many bytes is cut off in the value view.
@@ -638,6 +641,8 @@ impl AppState {
                 store.insert(&profile.id, messages.clone());
             }
         }
+        let evicted_before = self.tree.stats().evicted_topics;
+        let selected_topic = self.selected_topic();
         for message in messages {
             if message.payload.is_empty() && self.pending_deletes.remove(&message.topic) {
                 // The broker's echo of our own "delete retained" publish; the topic is already gone.
@@ -651,6 +656,12 @@ impl AppState {
                 }
             }
             self.tree.insert(message);
+        }
+        if self.tree.stats().evicted_topics > evicted_before {
+            // A dropped node's slot is reused for new topics, so find the selection again by its name.
+            self.selected = selected_topic.and_then(|topic| self.tree.find(&topic));
+            // A fixed text, so ongoing eviction refreshes one notice instead of stacking new ones.
+            self.error(TOPICS_EVICTED_NOTICE);
         }
     }
 

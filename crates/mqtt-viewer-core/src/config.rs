@@ -428,8 +428,8 @@ pub struct AppConfig {
 impl AppConfig {
     /// Default location of the configuration file, if the platform has a config directory.
     ///
-    /// Setting the environment variable [`DATA_DIR_VARIABLE`] moves both this file and the history database
-    /// into that directory (a "portable" setup).
+    /// Setting the environment variable [`DATA_DIR_VARIABLE`] moves this file, the history database and the
+    /// session log into that directory (a "portable" setup).
     #[must_use]
     pub fn default_path() -> Option<PathBuf> {
         Self::config_path_in(std::env::var_os(DATA_DIR_VARIABLE).map(PathBuf::from))
@@ -439,6 +439,18 @@ impl AppConfig {
     #[must_use]
     pub fn default_database_path() -> Option<PathBuf> {
         Self::database_path_in(std::env::var_os(DATA_DIR_VARIABLE).map(PathBuf::from))
+    }
+
+    /// Default location of the session log; see [`Self::default_path`].
+    #[must_use]
+    pub fn default_log_path() -> Option<PathBuf> {
+        Self::log_path_in(std::env::var_os(DATA_DIR_VARIABLE).map(PathBuf::from))
+    }
+
+    /// The session log inside `directory`, or in the platform's data directory when `None`.
+    #[must_use]
+    pub fn log_path_in(directory: Option<PathBuf>) -> Option<PathBuf> {
+        directory.or_else(|| project_dirs().map(|dirs| dirs.data_dir().to_owned())).map(|base| base.join("session.log"))
     }
 
     /// The configuration file inside `directory`, or in the platform's config directory when `None`.

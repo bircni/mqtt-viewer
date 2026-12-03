@@ -7,6 +7,7 @@ mod forms_test;
 mod highlight_test;
 mod icon_test;
 mod screenshot_test;
+mod session_log_test;
 mod state_test;
 mod ui_test;
 
