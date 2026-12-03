@@ -99,9 +99,14 @@ Profiles and settings live in one file:
 > Passwords are stored in this file in clear text. On macOS and Linux the file is readable by your user only, but
 > anything running as you can read it. Leave the password empty in the profile if that is not acceptable.
 
-Set the environment variable `MQTT_VIEWER_DATA_DIR` to keep the configuration and the optional history database
-(`history.sqlite`) in a directory of your choice. A configuration file that cannot be parsed is kept next to the
-new one as `config.toml.broken`.
+Set the environment variable `MQTT_VIEWER_DATA_DIR` to keep the configuration, the optional history database
+(`history.sqlite`) and the session log in a directory of your choice. A configuration file that cannot be parsed is
+kept next to the new one as `config.toml.broken`.
+
+The session log (`session.log`) records each start and exit, a status line every ten minutes and any crash, so a
+session that ended unexpectedly can be looked into afterwards; the app mentions it on the next start. It lives in
+`~/Library/Application Support/bircni.mqtt-viewer` on macOS, `~/.local/share/mqtt-viewer` on Linux and
+`%APPDATA%\bircni\mqtt-viewer\data` on Windows.
 
 ## Contributing
 

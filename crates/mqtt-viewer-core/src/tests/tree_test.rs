@@ -274,9 +274,44 @@ fn byte_budget_evicts_oldest_first_but_keeps_latest_values() {
         assert!(node.history().len() >= 5, "eviction should be spread evenly, {topic} has {}", node.history().len());
     }
 
-    // Even an impossible budget keeps one value per topic.
+    // An impossible budget drops whole topics, but keeps the most recent one.
     tree.set_limits(HistoryLimits { per_topic: 1000, total_bytes: 1 });
-    assert_eq!(tree.stats().stored_messages, 3);
+    assert_eq!(tree.stats().stored_messages, 1);
+    assert_eq!(tree.stats().topics, 1);
+    assert_eq!(tree.stats().evicted_topics, 2);
+    assert!(tree.find("c").is_some(), "the most recently updated topic stays");
+}
+
+#[test]
+fn ever_new_topic_names_stay_within_the_budget() {
+    let budget = 256 * 1024;
+    let mut tree = TopicTree::new(HistoryLimits { per_topic: 10, total_bytes: budget });
+    // A broker that puts an ID into every topic name: without dropping topics this grows forever.
+    for index in 0..20_000 {
+        tree.insert(Message::new(format!("events/{}/id{index}", index % 10), "{\"ok\":true}"));
+    }
+    let stats = tree.stats();
+    assert!(stats.stored_bytes <= budget, "{stats:?}");
+    assert!(stats.evicted_topics > 0, "{stats:?}");
+    assert_eq!(stats.topics as u64 + stats.evicted_topics, 20_000, "{stats:?}");
+    assert!(tree.find("events/9/id19999").is_some(), "the newest topic stays");
+    assert!(tree.find("events/0/id0").is_none(), "the oldest topic goes first");
+}
+
+#[test]
+fn topic_eviction_drops_the_longest_quiet_topic_first() {
+    let mut tree = TopicTree::new(HistoryLimits { per_topic: 1, total_bytes: usize::MAX });
+    for topic in ["old", "quiet", "busy"] {
+        tree.insert(Message::new(topic, "v"));
+    }
+    // `old` was created first but is still active, so `quiet` is the one that goes.
+    tree.insert(Message::new("old", "v2"));
+    let per_topic = tree.stats().stored_bytes / 3;
+    tree.set_limits(HistoryLimits { per_topic: 1, total_bytes: per_topic * 2 + per_topic / 2 });
+    assert!(tree.find("quiet").is_none());
+    assert!(tree.find("old").is_some());
+    assert!(tree.find("busy").is_some());
+    assert_eq!(tree.stats().evicted_topics, 1);
 }
 
 #[test]
@@ -418,6 +453,7 @@ fn fifty_thousand_topics_and_a_million_messages_stay_within_budget() {
     assert_eq!(stats.messages, (TOPICS * ROUNDS) as u64);
     assert!(stats.stored_bytes <= budget, "{stats:?}");
     assert!(stats.stored_messages >= TOPICS, "every topic keeps its latest value: {stats:?}");
+    assert_eq!(stats.evicted_topics, 0, "history goes before any topic: {stats:?}");
     assert_eq!(rows, TOPICS + 1 + 10 + 10 + 500 + 500, "all levels are visible when expanded");
     assert_ne!(last, NodeId::clone(&TopicTree::ROOT));
     assert!(elapsed.as_secs() < 120, "took {elapsed:?}");

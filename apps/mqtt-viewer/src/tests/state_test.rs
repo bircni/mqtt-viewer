@@ -7,13 +7,13 @@ use mqtt_viewer_core::connection::{Command, ConnectionState, Event};
 use mqtt_viewer_core::decode::Format;
 use mqtt_viewer_core::message::{Message, PublishRequest};
 use mqtt_viewer_core::store::Store;
-use mqtt_viewer_core::tree::TopicTree;
+use mqtt_viewer_core::tree::{HistoryLimits, TopicTree};
 
 use super::{connect, message, notices, populated, receive, state};
 use crate::forms::PayloadMode;
 use crate::state::{
     Action, AppState, Dialog, ExportFormat, ExportScope, FELL_BEHIND_NOTICE, MAX_HELD, MAX_HELD_BYTES,
-    MAX_PUBLISH_HISTORY, MAX_VALUE_TEXT, NOTICE_LIFETIME, Navigate, ValueMode,
+    MAX_PUBLISH_HISTORY, MAX_VALUE_TEXT, NOTICE_LIFETIME, Navigate, TOPICS_EVICTED_NOTICE, ValueMode,
 };
 
 fn draft(state: &mut AppState) -> &mut ConnectionProfile {
@@ -708,6 +708,27 @@ fn messages_dropped_by_the_connection_raise_one_notice() {
     state.handle_event(Event::Dropped { messages: 7 });
     assert_eq!(state.fell_behind_dropped, 12);
     assert_eq!(notices(&state), [format!("!{FELL_BEHIND_NOTICE}")]);
+}
+
+#[test]
+fn dropped_topics_raise_one_notice_and_never_hand_the_selection_to_another_topic() {
+    let mut state = state();
+    state.tree.set_limits(HistoryLimits { per_topic: 10, total_bytes: 64 * 1024 });
+    receive(&mut state, &[("kept", "1"), ("quiet", "1")]);
+    let quiet = state.tree.find("quiet").unwrap();
+    state.apply(Action::Select(Some(quiet)));
+
+    // Ever-new topic names push `quiet` out, and new topics reuse its slot.
+    for round in 0..20 {
+        let topics: Vec<String> = (0..100).map(|index| format!("events/id{round}-{index}")).collect();
+        let mut batch: Vec<(&str, &str)> = topics.iter().map(|topic| (topic.as_str(), "{}")).collect();
+        batch.push(("kept", "2"));
+        receive(&mut state, &batch);
+    }
+    assert!(state.tree.find("quiet").is_none());
+    assert!(state.tree.find("kept").is_some(), "an active topic stays");
+    assert_eq!(state.selected_topic(), None, "the selection must not jump to whatever reused the slot");
+    assert_eq!(notices(&state), [format!("!{TOPICS_EVICTED_NOTICE}")]);
 }
 
 #[test]
