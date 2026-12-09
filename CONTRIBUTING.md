@@ -127,7 +127,7 @@ The script needs [git-cliff](https://git-cliff.org), `cargo-verset` and the GitH
 
 | Workflow | Starts | Does |
 |---|---|---|
-| `ci.yml` | on pushes to `main`, on pull requests, on request | Format, lints, tests, hygiene and coverage, on Linux. |
+| `ci.yml` | on pull requests, on request | Format, lints, tests, hygiene and coverage, on Linux. |
 | `platforms.yml` | on request | Lints and tests on macOS and Windows runners. They cost far more than Linux ones, so they are not part of every push. |
 | `publish.yml` | on a version tag, on request | Builds the Linux archive, the Windows archive and the macOS disk image, each on its own system. On a tag it also releases them. |
 
