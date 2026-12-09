@@ -287,3 +287,19 @@ fn previews_are_short_single_lines() {
     let long = "x".repeat(500);
     assert_eq!(preview(long.as_bytes(), 100).chars().count(), 101);
 }
+
+#[test]
+fn deeply_nested_raw_value_keys_do_not_overflow_the_stack() {
+    // Each layer hides 120 levels of nesting inside a string under the parser's private raw-value key, which used to
+    // bypass its depth limit and exhaust the stack.
+    let mut nested = "1".to_owned();
+    for _ in 0..400 {
+        let text =
+            format!("{}{nested}{}", "[".repeat(120), "]".repeat(120)).replace('\\', "\\u005c").replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    let decoder = Decoder::new();
+    let decoded = decoder.decode("t", nested.as_bytes(), Format::Auto);
+    assert_ne!(decoded.format, Format::Json, "the payload must not be accepted as JSON");
+    assert!(matches!(decoder.decode("t", nested.as_bytes(), Format::Json).body, Body::Error(_)));
+}
