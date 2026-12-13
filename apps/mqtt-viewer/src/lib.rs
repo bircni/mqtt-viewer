@@ -17,6 +17,8 @@ pub mod ui;
 #[cfg(test)]
 mod tests;
 
+use eframe::wgpu::Backends;
+
 const ICON_SIZE: u32 = 256;
 
 /// Opens the main window and runs until it is closed.
@@ -30,9 +32,30 @@ pub fn run() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 480.0])
             .with_icon(eframe::egui::IconData { rgba: window_icon(), width: ICON_SIZE, height: ICON_SIZE }),
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     eframe::run_native("mqtt-viewer", options, Box::new(|creation| Ok(Box::new(app::App::new(creation)?))))
+}
+
+/// The graphics setup: wgpu's defaults, except for the backends [`backends`] picks.
+fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup
+        && let Some(backends) = backends(cfg!(windows), Backends::from_env())
+    {
+        setup.instance_descriptor.backends = backends;
+    }
+    options
+}
+
+/// The backends to offer wgpu, or `None` to keep its default.
+///
+/// wgpu prefers Vulkan on Windows, and some Intel graphics drivers crash inside their Vulkan driver
+/// (`igvk64.dll`) before the first frame. Direct3D 12 is what Windows itself ships, so it comes first, with
+/// OpenGL for machines without it. `WGPU_BACKEND` (`vulkan`, `dx12`, `gl`) still decides when it is set.
+fn backends(windows: bool, from_env: Option<Backends>) -> Option<Backends> {
+    from_env.or_else(|| windows.then_some(Backends::DX12 | Backends::GL))
 }
 
 /// The icon for the window, the taskbar and the Dock. macOS shows it in the Dock, where icons keep a margin.
