@@ -1,4 +1,5 @@
 mod app_test;
+mod backends_test;
 mod broker;
 mod chart_test;
 mod fonts_test;
