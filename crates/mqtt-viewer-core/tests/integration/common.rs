@@ -120,6 +120,43 @@ pub fn refusing_broker(response: &'static [u8]) -> u16 {
     port
 }
 
+/// A fake WebSocket broker that accepts one client, sends it `pings` empty pings at once and then publishes an
+/// empty message on `topic`. `handshake` is the WebSocket port of a real broker. It only answers the upgrade request:
+/// the pongs would overflow the stack of the test broker, which has no fix for that.
+pub fn pinging_broker(handshake: u16, pings: usize, topic: &str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let topic_length = u8::try_from(topic.len()).unwrap();
+    // An MQTT 3.1.1 CONNACK, the pings and a QoS 0 PUBLISH, each in its own unmasked WebSocket frame.
+    let mut frames = vec![0x82, 4, 0x20, 2, 0, 0];
+    frames.extend([0x89, 0].repeat(pings));
+    frames.extend([0x82, topic_length + 4, 0x30, topic_length + 2, 0, topic_length]);
+    frames.extend(topic.as_bytes());
+    std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut upstream = TcpStream::connect(("127.0.0.1", handshake)).unwrap();
+        upstream.write_all(&read_http_head(&mut client)).unwrap();
+        client.write_all(&read_http_head(&mut upstream)).unwrap();
+        // Read what the client sends, so that its pongs cannot fill the socket and stall both sides.
+        let mut incoming = client.try_clone().unwrap();
+        let reader = std::thread::spawn(move || std::io::copy(&mut incoming, &mut std::io::sink()));
+        client.write_all(&frames).unwrap();
+        let _ = reader.join();
+    });
+    port
+}
+
+/// Reads an HTTP request or response without a body, up to and including the empty line that ends it.
+fn read_http_head(stream: &mut TcpStream) -> Vec<u8> {
+    let mut head = Vec::new();
+    let mut byte = [0_u8];
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    head
+}
+
 /// Forwards TCP connections to a target port and can be cut and restored, to simulate a broker outage.
 pub struct TcpProxy {
     pub port: u16,

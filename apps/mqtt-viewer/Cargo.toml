@@ -14,9 +14,9 @@ workspace = true
 
 [dependencies]
 bytes = "1.12.2"
-eframe = "0.37.0"
-egui_plot = "0.38.0"
-jiff = "1.0.3"
+eframe = "0.38.1"
+egui_plot = "0.39.0"
+jiff = "1.1.1"
 mqtt-viewer-core.workspace = true
 rfd = "0.18.0"
 serde_json = "1.0.157"
@@ -25,7 +25,7 @@ serde_json = "1.0.157"
 embed-resource = "3.0.12"
 
 [dev-dependencies]
-egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot", "eframe"] }
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }
 png = "0.18.1"
 rumqttd = "0.20.0"
 tempfile = "3.27.0"

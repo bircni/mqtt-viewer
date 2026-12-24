@@ -191,7 +191,7 @@ fn value(ui: &mut egui::Ui, state: &mut AppState, node: NodeId, actions: &mut Ve
     let mono = TextStyle::Monospace.resolve(ui.style());
     let mode = state.value_mode;
     egui::Frame::new()
-        .fill(ui.visuals().code_bg_color)
+        .fill(ui.visuals().code.bg_color)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(egui::CornerRadius::same(8))
         .inner_margin(egui::Margin::same(10))
