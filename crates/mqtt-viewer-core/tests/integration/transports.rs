@@ -5,7 +5,7 @@ use mqtt_viewer_core::config::{ConnectionProfile, Transport};
 use mqtt_viewer_core::connection::{Command, ConnectionState, Event};
 use mqtt_viewer_core::message::PublishRequest;
 
-use crate::common::{Client, TestBroker, TestPki, profile_for, tls_proxy};
+use crate::common::{Client, TestBroker, TestPki, pinging_broker, profile_for, tls_proxy};
 
 fn round_trip(client: &mut Client, topic: &str) {
     let payload = Bytes::from_static(b"over the wire");
@@ -150,4 +150,12 @@ fn secure_websocket_transport_connects() {
     let profile =
         ConnectionProfile { transport: Transport::Wss, port, ca_file: Some(pki.file("ca.pem")), ..broker.ws_profile() };
     round_trip(&mut Client::connected(&profile), "test/wss");
+}
+
+#[test]
+fn a_burst_of_websocket_pings_does_not_overflow_the_stack() {
+    let broker = TestBroker::start();
+    let port = pinging_broker(broker.ws, 20_000, "test/after-pings");
+    let mut client = Client::connected(&ConnectionProfile { port, ..broker.ws_profile() });
+    client.wait_message("test/after-pings");
 }

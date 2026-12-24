@@ -92,11 +92,11 @@ pub fn definitions() -> FontDefinitions {
     add("inter", include_bytes!("../../fonts/Inter-Regular.ttf"), egui::FontTweak::default());
     add("inter-medium", include_bytes!("../../fonts/Inter-Medium.ttf"), egui::FontTweak::default());
     add("inter-semibold", include_bytes!("../../fonts/Inter-SemiBold.ttf"), egui::FontTweak::default());
-    // Icons sit slightly low next to Inter's capitals without the offset.
+    // egui puts icons on Inter's baseline, where they sit too high. The offset centers them on Inter's capitals.
     add(
         "phosphor",
         include_bytes!("../../fonts/Phosphor.ttf"),
-        egui::FontTweak { scale: 1.1, y_offset_factor: 0.08, ..Default::default() },
+        egui::FontTweak { scale: 1.1, y_offset_factor: 0.187, ..Default::default() },
     );
 
     let fallbacks = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();

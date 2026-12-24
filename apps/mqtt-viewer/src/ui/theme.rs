@@ -197,7 +197,7 @@ fn configure(style: &mut egui::Style, palette: &Palette) {
     visuals.faint_bg_color = palette.surface;
     visuals.extreme_bg_color = palette.sunken;
     visuals.text_edit_bg_color = Some(palette.sunken);
-    visuals.code_bg_color = palette.sunken;
+    visuals.code.bg_color = palette.sunken;
     visuals.hyperlink_color = palette.accent;
     visuals.warn_fg_color = palette.warn;
     visuals.error_fg_color = palette.error;
@@ -206,7 +206,7 @@ fn configure(style: &mut egui::Style, palette: &Palette) {
     visuals.text_cursor.stroke = Stroke::new(2.0, palette.accent);
     visuals.indent_has_left_vline = false;
     visuals.collapsing_header_frame = false;
-    visuals.striped = false;
+    visuals.grid.striped = false;
     visuals.slider_trailing_fill = true;
 
     let radius = CornerRadius::same(RADIUS);
