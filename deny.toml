@@ -11,6 +11,8 @@ ignore = [
     # rustls 0.22 comes from the test broker only and never ships.
     { id = "RUSTSEC-2026-0346", reason = "rustls 0.22 is a dev-dependency of the test broker" },
     { id = "RUSTSEC-2026-0349", reason = "rustls 0.22 is a dev-dependency of the test broker" },
+    # ws_stream_tungstenite 0.13 comes from the test broker only and never ships.
+    { id = "RUSTSEC-2026-0694", reason = "ws_stream_tungstenite 0.13 is a dev-dependency of the test broker" },
 ]
 
 [licenses]
